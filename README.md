@@ -158,7 +158,7 @@ Para probar en local: copiar `.env.example` como `.env.local`, poner la clave re
 
 ### URL pública
 
-🔗 **[URL de Vercel del proyecto]**
+🔗 https://estudio-de-titulos-7a4mm7ny6-titulos.vercel.app
 
 ### Checklist de despliegue
 
