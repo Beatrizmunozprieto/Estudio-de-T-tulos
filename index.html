@@ -471,10 +471,13 @@
           ⚙️ <span>Configuración avanzada de motor (Opcional)</span> <small>▼</small>
         </div>
         <div class="config-content" id="configContent">
-          <p>Por defecto, la herramienta utiliza el <strong>Motor Analítico Local</strong> (100% gratuito, privado y sin requerir API Key). Si desea conectar un modelo LLM en la nube, ingrese su clave:</p>
-          <label style="display:block; margin-top:8px; font-weight:600;">API Key de OpenRouter (Opcional):</label>
-          <input type="password" id="apiKeyInput" class="input-field" placeholder="sk-or-v1-...">
-          <small style="display:block; color:#64748b; margin-top:4px;">Su clave no se almacena en ningún servidor; se utiliza exclusivamente en la sesión local de su navegador.</small>
+          <p>Por defecto, la herramienta analiza el certificado con un <strong>modelo LLM en la nube (OpenRouter)</strong>. La API Key está guardada como variable de entorno en el servidor, así que usted no necesita ingresar ninguna clave. Si prefiere no enviar el texto a la nube, elija el motor local:</p>
+          <label style="display:block; margin-top:8px; font-weight:600;" for="engineSelect">Motor de análisis:</label>
+          <select id="engineSelect" class="input-field">
+            <option value="llm" selected>🤖 IA en la nube (OpenRouter)</option>
+            <option value="local">⚙️ Motor Analítico Local (sin conexión)</option>
+          </select>
+          <small style="display:block; color:#64748b; margin-top:4px;">Si la IA en la nube no responde, la herramienta usa automáticamente el motor local de respaldo.</small>
         </div>
       </div>
 
@@ -505,6 +508,7 @@
         </div>
         <div id="riskBadge" class="risk-badge">VERDE</div>
       </div>
+      <p id="engineInfo" style="font-size:0.8rem; color:#64748b; margin:6px 0 14px;"></p>
 
       <div class="results-grid">
         <!-- Card 1: Inmueble -->
@@ -667,27 +671,31 @@ ESPECIFICACIÓN: 0312 CONSTITUCIÓN DE PATRIMONIO DE FAMILIA INEMBARGABLE A FAVO
         return;
       }
 
-      const apiKey = document.getElementById('apiKeyInput').value.trim();
+      const engine = document.getElementById('engineSelect').value;
       const loader = document.getElementById('loadingIndicator');
       const results = document.getElementById('resultsContainer');
+      const engineInfo = document.getElementById('engineInfo');
 
       loader.style.display = 'block';
       results.style.display = 'none';
 
       try {
         let output;
-        if (apiKey) {
-          // LLM Cloud Mode via OpenRouter
-          output = await analyzeWithLLM(rawText, apiKey);
+        if (engine === 'llm') {
+          // LLM Cloud Mode via OpenRouter (la API key vive en el servidor como variable de entorno)
+          output = await analyzeWithLLM(rawText);
+          engineInfo.textContent = `Análisis generado por IA: ${output.motor || 'OpenRouter'}`;
         } else {
           // Instant Local Analytical Engine (Deterministic Legal Logic)
           output = analyzeLocally(rawText);
+          engineInfo.textContent = 'Análisis generado por el Motor Analítico Local.';
         }
         renderResults(output);
       } catch (err) {
         console.error(err);
-        alert("Error al procesar el documento con el modelo externo. Se ejecutará el análisis local de respaldo.");
+        alert(`No fue posible obtener respuesta de la IA en la nube (${err.message}). Se ejecutará el análisis local de respaldo.`);
         const fallback = analyzeLocally(rawText);
+        engineInfo.textContent = 'Análisis generado por el Motor Analítico Local (respaldo).';
         renderResults(fallback);
       } finally {
         loader.style.display = 'none';
@@ -830,40 +838,29 @@ ESPECIFICACIÓN: 0312 CONSTITUCIÓN DE PATRIMONIO DE FAMILIA INEMBARGABLE A FAVO
       };
     }
 
-    // Call Cloud LLM if user provided API key
-    async function analyzeWithLLM(text, apiKey) {
-      const prompt = `Eres TituloCheck 360, un sistema de IA experto en derecho registral e inmobiliario colombiano (Ley 1579 de 2012). Analiza el siguiente extracto de Certificado de Tradición y Libertad o documento legal y responde ÚNICAMENTE en JSON con la siguiente estructura exacta:
-{
-  "inmueble": { "matricula": "...", "tipoInmueble": "...", "ubicacion": "...", "estadoGeneral": "..." },
-  "semaforoRiesgo": "VERDE | AMARILLO | ROJO",
-  "dictamen": "...",
-  "titularActual": "...",
-  "cadenaTradicion": ["..."],
-  "limitacionesYGravamenes": [ { "tipo": "...", "estado": "VIGENTE | CANCELADA", "impacto": "..." } ],
-  "recomendaciones": ["..."],
-  "glosario": [ { "termino": "...", "definicion": "..." } ]
-}
-
-Documento a analizar:
-${text}`;
-
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${apiKey}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: "meta-llama/llama-3.3-70b-instruct:free",
-          messages: [{ role: "user", content: prompt }],
-          temperature: 0.1
-        })
-      });
-
-      const data = await res.json();
-      const content = data.choices[0].message.content;
-      const cleanJson = content.replace(/```json/g, '').replace(/```/g, '').trim();
-      return JSON.parse(cleanJson);
+    // Llama a la función del servidor (/api/analizar), que usa la API key guardada como variable de entorno
+    async function analyzeWithLLM(text) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 90000);
+      try {
+        const res = await fetch("/api/analizar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ texto: text }),
+          signal: controller.signal
+        });
+        let data = {};
+        try { data = await res.json(); } catch (e) { /* respuesta no JSON */ }
+        if (!res.ok || data.error) {
+          throw new Error(data.error || `el servidor respondió con estado ${res.status}`);
+        }
+        return data;
+      } catch (err) {
+        if (err.name === 'AbortError') throw new Error('la IA tardó demasiado en responder');
+        throw err;
+      } finally {
+        clearTimeout(timeout);
+      }
     }
 
     // Render results on the screen

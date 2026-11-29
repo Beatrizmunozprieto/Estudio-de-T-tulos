@@ -31,7 +31,7 @@ El usuario ideal es:
 | Determina un **Semáforo de Riesgo Jurídico** (Verde = Viable, Amarillo = Precaución saneable, Rojo = Alto Riesgo). | No valida físicamente el inmueble en terreno ni verifica linderos topográficos o licencias de construcción. |
 | Discrimina con base en el principio de tracto sucesivo si un gravamen está **VIGENTE** o **CANCELADO**. | No gestiona trámites de registro ante las Oficinas de Registro de Instrumentos Públicos (ORIP) ni ante notarías. |
 | Identifica limitaciones legales como Afectación a Vivienda Familiar, Patrimonio de Familia y Embargos. | No redacta promesas de compraventa vinculantes ni minutas de escrituras públicas definitivas. |
-| Funciona tanto con modelos LLM en la nube (OpenRouter) como con un motor analítico local autónomo sin costo ni API Key. | No almacena ni procesa datos sensibles ni cédulas de ciudadanía (Ley 1581 de 2012). |
+| Funciona con un modelo LLM en la nube (OpenRouter, con la API Key protegida como variable de entorno del servidor) y con un motor analítico local de respaldo. | No almacena ni procesa datos sensibles ni cédulas de ciudadanía (Ley 1581 de 2012). |
 | Traduce conceptos notariales y procesales a un glosario pedagógico en lenguaje ciudadano claro. | No asume responsabilidad patrimonial por negociaciones o pagos realizados entre particulares. |
 
 ### 1.4 Marco jurídico y fuentes
@@ -91,11 +91,12 @@ El proyecto se estructuró a lo largo de cinco semanas siguiendo los hitos metod
 | :--- | :--- | :--- |
 | **Interfaz web** | HTML5 + CSS3 (Diseño institucional Javeriana) | Formulario interactivo, selector de casos, semáforo visual y tarjetas de diagnóstico. |
 | **Lógica y Orquestación** | JavaScript Vanilla | Procesamiento de texto, parseo de expresiones regulares notariales y renderizado dinámico. |
-| **Modelo LLM en la Nube** | OpenRouter (LLaMA 3.3 70B / Gemini) | Motor de lenguaje avanzado opcional activable si el usuario suministra su API Key. |
+| **Modelo LLM en la Nube** | OpenRouter (`openrouter/free`, configurable) | Motor de lenguaje principal. La API Key se lee de la variable de entorno `OPENROUTER_API_KEY` en el servidor; nunca llega al navegador. |
+| **Función de servidor** | Vercel Serverless Function (`api/analizar.js`) | Recibe el texto, agrega el prompt de sistema, llama a OpenRouter con la key del entorno y valida el JSON de respuesta. |
 | **Motor Analítico Local** | Motor determinista de reglas semánticas | Análisis instantáneo, 100% gratuito y privado sin necesidad de conexión externa ni consumo de tokens. |
 | **Corpus Jurídico** | Markdown en `/corpus` y `/docs` | Base normativa con el Estatuto de Registro, Código Civil y causales de nulidad. |
 | **Control de versiones** | Git + GitHub | Gestión de código y trazabilidad del repositorio. |
-| **Despliegue** | GitHub Pages | Despliegue estático y público accesible desde móviles y computadores. |
+| **Despliegue** | Vercel (conectado al repositorio de GitHub) | Sirve la página y la función de servidor; guarda la API Key como variable de entorno. |
 
 ### Arquitectura del sistema
 
@@ -107,17 +108,22 @@ El proyecto se estructuró a lo largo de cinco semanas siguiendo los hitos metod
                                  ▼
                     ┌─────────────────────────┐
                     │    INTERFAZ WEB         │
-                    │   (GitHub Pages / HTML) │
+                    │     (Vercel / HTML)     │
                     └────────────┬────────────┘
                                  │
                      ┌───────────┴───────────┐
                      ▼                       ▼
-            [¿Tiene API Key?]       [Sin API Key (Gratis)]
+       [Motor IA (defecto)]   [Motor local / respaldo]
                      │                       │
+                     ▼                       │
+         ┌───────────────────────┐           │
+         │ /api/analizar (Vercel)│           │
+         │ lee OPENROUTER_API_KEY│           │
+         └───────────┬───────────┘           │
                      ▼                       ▼
          ┌───────────────────────┐ ┌───────────────────────────┐
          │      OPENROUTER       │ │   MOTOR ANALÍTICO LOCAL   │
-         │  (LLaMA 3.3 / Gemini) │ │   - Reglas Ley 1579/12    │
+         │   (openrouter/free)   │ │   - Reglas Ley 1579/12    │
          │   Prompt Estructurado │ │   - Pareo de cancelaciones│
          └───────────┬───────────┘ └─────────────┬─────────────┘
                      │                           │
@@ -139,11 +145,20 @@ El proyecto se estructuró a lo largo de cinco semanas siguiendo los hitos metod
 
 ## 🚀 Parte 4 — Despliegue
 
-La aplicación fue desarrollada para funcionar como una **Single Page Application (SPA)** nativa, sin dependencias pesadas ni servidores backend intermediarios, lo que garantiza máxima velocidad y compatibilidad en cualquier navegador.
+La aplicación es una **Single Page Application (SPA)** con una única función de servidor (`api/analizar.js`) desplegada en **Vercel**. La función existe para que la API Key de OpenRouter quede guardada como **variable de entorno** y nunca se exponga en el código ni en el navegador.
+
+### Variables de entorno
+
+| Variable | Obligatoria | Descripción |
+| :--- | :---: | :--- |
+| `OPENROUTER_API_KEY` | Sí | Clave de OpenRouter (`sk-or-v1-...`). Se configura en Vercel → *Settings* → *Environment Variables*. |
+| `OPENROUTER_MODEL` | No | Modelo a usar. Por defecto `openrouter/free`. |
+
+Para probar en local: copiar `.env.example` como `.env.local`, poner la clave real y ejecutar `npx vercel dev`. El archivo `.env.local` está en `.gitignore`, así que no se sube a GitHub.
 
 ### URL pública
 
-🔗 **https://beatrizmunozprieto.github.io/Estudio-de-T-tulos/**
+🔗 **[URL de Vercel del proyecto]**
 
 ### Checklist de despliegue
 
@@ -152,7 +167,7 @@ La aplicación fue desarrollada para funcionar como una **Single Page Applicatio
 - [x] Advertencia legal obligatoria destacada en la parte superior.
 - [x] Motor analítico local integrado para funcionamiento offline inmediato.
 - [x] Protección estricta de datos (no se recopilan datos personales ni se almacenan en bases de datos).
-- [x] Sin exposición de API Keys en el código fuente.
+- [x] API Key de OpenRouter guardada como variable de entorno del servidor (sin exposición en el código fuente ni en el navegador).
 - [x] Documentación y casos de prueba completos en el repositorio.
 
 ---
@@ -232,7 +247,7 @@ La participante logró identificar en menos de 45 segundos que el inmueble consu
 | Protección de datos y privacidad contemplada | ✅ |
 | Análisis crítico y limitaciones redactadas | ✅ |
 | Prueba con usuario real externo realizada | ✅ |
-| URL pública desplegada y funcional | 🔗 [Ver en vivo](https://beatrizmunozprieto.github.io/Estudio-de-T-tulos/) |
+| URL pública desplegada y funcional | 🔗 [Ver en vivo]([URL de Vercel del proyecto]) |
 | Historial de desarrollo en GitHub | ✅ |
 
 ---
